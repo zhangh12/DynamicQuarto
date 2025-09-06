@@ -1,0 +1,187 @@
+---
+title: "Vector Selector Example"
+format: html
+runtime: shiny
+---
+
+```{r setup}
+#| include: false
+library(shiny)
+library(TrialSimulator)
+source("vector_controls.R")
+```
+
+## Interactive Vector Selection
+
+### Input Your Data
+
+```{r}
+#| echo: false
+# Text inputs for user to enter vectors
+ids <- c("planned_size", "n_events", "medians")
+create_text_inputs(
+  input_ids = ids,
+  labels = c(
+    "planned size",
+    "n_events",
+    "medians"
+  ),
+  values = c(
+    "500",
+    "300",
+    "c(pbo = 10, trt = 12.5)"
+  )
+)
+
+hr()
+```
+
+### Generated Selectors
+
+```{r}
+#| echo: false
+# Generate selectors based on user input
+renderUI({
+  #ids <- c("planned_size", "n_events", "medians")
+  
+  tagList(
+    h4("Your Selectors:"),
+    create_selectors_from_inputs(
+      input,
+      text_ids = ids
+    )
+  )
+})
+
+```
+
+```{r}
+#| echo: false
+args <- reactiveValues(planned_size = NULL, n_events = NULL, medians = NULL)
+
+# planned_size
+observeEvent(list(input$planned_size, input$planned_size_selector), {
+  req(!is.null(input$planned_size_selector))
+  req(nzchar(trimws(input$planned_size %||% "")))
+  args$planned_size <- get_selected_vector(input$planned_size_selector, input$planned_size)
+}, ignoreInit = TRUE)
+
+# n_events
+observeEvent(list(input$n_events, input$n_events_selector), {
+  req(!is.null(input$n_events_selector))
+  req(nzchar(trimws(input$n_events %||% "")))
+  args$n_events <- get_selected_vector(input$n_events_selector, input$n_events)
+}, ignoreInit = TRUE)
+
+# medians
+observeEvent(list(input$medians, input$medians_selector), {
+  req(!is.null(input$medians_selector))
+  req(nzchar(trimws(input$medians %||% "")))
+  args$medians <- get_selected_vector(input$medians_selector, input$medians)
+}, ignoreInit = TRUE)
+
+
+```
+
+### Selected Values
+
+```{r}
+#| echo: false
+# Display what was selected
+
+
+renderUI({
+  
+planned_size <- args$planned_size
+n_events <- args$n_events
+medians <- args$medians
+  tagList(
+    h4("You selected:"),
+    
+    # Show selected value from first selector
+    if (!is.null(input$planned_size_selector)) {
+      p(strong("From first vector:"), planned_size,
+        " (type: ", class(planned_size), ")")
+    }else{
+      p(strong("fail"))
+    },
+    
+    # Show selected value from second selector
+    if (!is.null(input$n_events_selector)) {
+      p(strong("From second vector:"), n_events,
+        " (type: ", class(n_events), ")")
+    }else{
+      p(strong("fail"))
+    },
+    
+    # Show selected value from 3rd selector
+    if (!is.null(input$medians_selector)) {
+      p(strong("From 3rd vector:"), medians['pbo'],
+        " (type: ", class(medians['pbo']), ")")
+    }else{
+      p(strong("fail"))
+    }
+  )
+})
+```
+
+### Calculation Example
+
+```{r}
+#| label: define_arms
+#| echo: false
+renderPrint({
+  planned_size <- args$planned_size
+  n_events <- args$n_events
+  medians <- args$medians
+  
+  ep <- endpoint(name = 'ep', type = 'tte', 
+                 generator = rexp, rate = log(2) / medians['pbo'])
+  pbo <- arm(name = 'pbo')
+  pbo$add_endpoints(ep)
+  
+  ep <- endpoint(name = 'ep', type = 'tte', 
+                 generator = rexp, rate = log(2) / medians['trt'])
+  trt <- arm(name = 'trt')
+  trt$add_endpoints(ep)
+  
+  accrual_rate <- data.frame(
+    end_time = c(6, Inf), 
+    piecewise_rate = c(100, 100)
+  )
+  
+  trial <- trial(
+    name = 'trial', 
+    n_patients = args$planned_size, 
+    duration = 50, 
+    enroller = StaggeredRecruiter, accrual_rate = accrual_rate
+  )
+  
+  trial$add_arms(sample_ratio = c(1, 1), pbo, trt)
+  trial
+  
+  final <- milestone(name = 'final', when = eventNumber('ep', n = n_events))
+  listener <- listener()
+  listener$add_milestones(final)
+  
+  controller <- controller(trial, listener)
+  controller$run(n = 1)
+  controller$get_output()
+})
+```
+
+
+```{r}
+#| echo: false
+#| results: asis
+code <- knitr::knit_code$get('define_arms')
+drop <- grepl(
+  "^\\s*renderPrint\\s*\\(|^\\s*tagList\\s*\\(|^\\s*h4\\s*\\(|^\\s*\\)\\s*,?\\s*$|^\\s*\\}\\)\\s*\\)?\\s*$|^\\s*\\}\\s*\\)\\s*$|^\\s*\\}\\s*$",
+  code
+)
+keep <- !drop
+shown <- sub("^  ", "", code[keep])
+cat("```r\n", paste(shown, collapse = "\n"), "\n```\n", sep = "")
+```
+
+
